@@ -1,246 +1,300 @@
-# ThreadTrace — Garment Supply-Chain Traceability & Digital Product Passports (DPP)
+# ThreadTrace
 
-[![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org/)
-[![Express](https://img.shields.io/badge/Express-4.x-000000?logo=express)](https://expressjs.com/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript)](https://www.typescriptlang.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18%20%2F%20Neon-4169E1?logo=postgresql)](https://www.postgresql.org/)
-[![Prisma](https://img.shields.io/badge/Prisma-ORM-2D3748?logo=prisma)](https://www.prisma.io/)
+**Follow the journey of a garment—from raw materials to a digital product passport.**
 
-**ThreadTrace** is an enterprise B2B garment supply-chain traceability platform and EU ESPR-ready **Digital Product Passport (DPP)** engine. It tracks textile production end-to-end—from spinning mills and fabric dye houses through cutting, sewing, washing, finishing, packing, and export shipping—while enforcing mass-balance rules, verifying organic/recycled sustainability claims against live certificates, rolling up environmental footprints across lot splits and merges, maintaining tamper-evident SHA-256 hash chains, and publishing scannable QR passports with strict multi-tenant confidentiality.
+ThreadTrace is a garment supply-chain traceability and Digital Product Passport (DPP) application built for the CSE 444 Software Architecture and Design Patterns project. It connects suppliers, material lots, production events, certificates, environmental estimates, and public product passports in one workspace.
 
----
+```text
+Raw material → Fabric production → Cutting → Sewing → Finishing → Packing → Shipment
+       ↑                                                                     ↓
+  Certificates & evidence                                      QR product passport
+```
 
-## Live Deployments
+The application is designed for a local, demonstrable workflow using Next.js, Express, and PostgreSQL. Its role switcher and seeded data are intended for demonstration; see [Demo and deployment considerations](#demo-and-deployment-considerations) before using it with real data.
 
-| Service | URL |
-|---|---|
-| **Web Application (Next.js)** | https://thread-trace-z2ju.vercel.app/ |
-| **Sample Public QR Passport** | https://thread-trace-z2ju.vercel.app/passport/DPP-2026-NW-001 |
-| **Sample Claim-Capped Passport** | https://thread-trace-z2ju.vercel.app/passport/DPP-2026-NW-002 |
-| **REST API Health Check** | https://thread-trace-alpha.vercel.app/api/v1/health |
-| **OpenAPI / Swagger Docs** | https://thread-trace-alpha.vercel.app/api/docs |
+## Contents
 
----
+- [Features](#features)
+- [Getting started](#getting-started)
+- [Demo roles and sample data](#demo-roles-and-sample-data)
+- [Using the application](#using-the-application)
+- [Architecture](#architecture)
+- [Design patterns](#design-patterns)
+- [API reference](#api-reference)
+- [Verification and benchmarks](#verification-and-benchmarks)
+- [Demo and deployment considerations](#demo-and-deployment-considerations)
 
-## Key Capabilities
+## Features
 
-### 1. Parties, Facilities & Production Lines (`/parties`)
-- Register spinning mills, fabric mills, dye houses, wash plants, trims suppliers, export factories, and individual production lines (`CUT`, `SEW`, `WASH_DYE`, `FINISH`, `PACK`).
-- Role-based **Audience Proxy** automatically redacts confidential pricing (`unitPriceUsd`), exact factory addresses (`exactAddress`), workforce counts (`workerCount`), and internal contact emails (`contactEmail`) from external views.
+| Area | What you can do |
+| --- | --- |
+| **Parties and facilities** | Register suppliers, mills, factories, and production lines. |
+| **Lots and events** | Create material lots, record processing events, split or merge lots, append corrections, and verify event hash chains. |
+| **Traceability** | Trace a finished product backward to its sources or a raw-material lot forward to downstream lots and passports. |
+| **Mass balance** | Check input and output weights against configurable process-loss limits; violations can be blocked or flagged. |
+| **Certificates** | Upload evidence, monitor expiry, and review sustainability claims supported by available evidence. |
+| **Footprints** | Calculate water, energy, and carbon estimates using mass or piece-count allocation. |
+| **Product passports** | Publish versioned passports with QR codes, claims, origin information, and public views. |
+| **Compliance** | Review claim, certificate, process-loss, lineage, and confidentiality reports. |
+| **Imports** | Upload CSV or Excel reports and review accepted and rejected rows. |
+| **Settings** | Configure process steps, loss limits, emission factors, certificate types, allocation, and passport fields. |
 
-### 2. Immutable Lot Ledger, Splits & Merges (`/lots`)
-- Record production events (`RECEIVE`, `CUT`, `SEW`, `WASH_DYE`, `FINISH`, `PACK`, `SHIP`, plus custom configured steps) with quantities and units (`KG`, `PIECES`, `CARTONS`).
-- Supports **1→N Lot Splits**, **N→1 Lot Merges**, and **Immutable Correction Events** (events are never edited or deleted; corrections append a new event referencing `correctionOfEventId`).
-- All lot events are serialized with PostgreSQL row-level locking (`SELECT ... FOR UPDATE`) and linked via a **per-lot SHA-256 hash chain** (`prevHash` → `eventHash`).
+## Getting started
 
-### 3. Multi-Tier Backward & Forward Traceability (`/trace`)
-- **Backward Trace:** Trace any finished export carton or style code back through every process stage to all source mills and raw material lots.
-- **Forward Trace:** Trace any upstream raw yarn or fabric lot forward through splits and merges to every impacted carton, shipment, buyer, and Digital Product Passport.
-- Implemented using PostgreSQL `WITH RECURSIVE` CTEs over bidirectionally indexed `lot_edges` (`(parentLotId, childLotId)` and `(childLotId, parentLotId)`).
+### Prerequisites
 
-### 4. Mass Balance & Sustainability Claim Verification (`/compliance`)
-- Every transformation validates output weight against input weight minus the configured maximum allowed process loss (e.g., `CUT` ≤ 12% loss), either **blocking** (`422 Unprocessable Entity` RFC 9457 Problem Details) or **flagging** violations.
-- Sustainability claims (**Organic %** and **Recycled %**) are rolled up through the supply-chain DAG and **capped at certified lineage input**—unsupported claims can never be published on a passport.
-- Automated compliance audit detects over-claimed content, expired certificates, excess process loss, and unlinked orphan lots.
+- Node.js 20 or later and npm
+- PostgreSQL 16 or later, running locally or reachable through a connection URL
+- A PostgreSQL database for ThreadTrace
 
-### 5. Certificate Lifecycle & Automatic Claim Revocation (`/evidence`)
-- Attach certificates (`GOTS`, `GRS`, `OEKO_TEX`, `ISO_14001`, `LAB_TEST`, or custom types) and lab test reports (PDF/images) to suppliers or lots behind a `StoragePort` abstraction.
-- Automated 30-day expiry alert monitoring (`node-cron` + `ExpiryObserver` pattern).
-- When a certificate expires or is marked expired, dependent passports are **automatically republished without the expired claim**, and snapshot caches evaluate `validUntil` timestamps in real time.
+The project has been developed on Windows with PostgreSQL 18. Docker, Redis, and MinIO are not required for the local setup.
 
-### 6. Environmental Footprint Roll-Up (`/passports`)
-- Aggregates **Water (Liters)**, **Energy (kWh)**, and **Carbon Footprint (kg CO₂e)** per garment across multi-stage splits and merges.
-- Configurable allocation strategy via the **Strategy Pattern**: allocate **By Mass (`MASS`)** or **By Piece Count (`PIECE_COUNT`)**.
+### 1. Configure and start the backend
 
-### 7. Versioned Digital Product Passports & High-Availability Cache (`/passport/[code]`)
-- Generates scannable **QR codes**, mobile-first public HTML pages, and public JSON endpoints (`/api/v1/public/passports/:code`) with `ETag` and `Cache-Control` headers.
-- **Versioned history (`v1`, `v2`, ...)**: older passport versions remain retrievable.
-- **High-Availability Cache Resilience**: backed by `HybridLruDiskCacheAdapter` (`CachePort`), public passports continue serving from local snapshot cache even when the primary PostgreSQL database is unreachable, while still enforcing real-time certificate expiry filtering.
+From the `threadtrace` project directory, open PowerShell:
 
-### 8. Multi-Tenant Brand Isolation & Audience Views
-- Three distinct audience projections: **Public Consumer**, **Brand Buyer** (`NordicWear AB`, `EuroStyle GmbH`), and **EU Auditor / Factory Admin**.
-- Strict cross-brand scoping (`assertBrandAccess`) refuses cross-tenant access attempts with **HTTP 403 Forbidden**.
-- Automated confidentiality scanner verifies zero confidential keys leak into public payloads or cached snapshots.
+```powershell
+cd backend
+Copy-Item .env.example .env
+```
 
-### 9. Bulk Factory CSV & Excel Import (`/imports`)
-- Unified **Adapter Pattern** (`CsvImportAdapter` & `ExcelImportAdapter`) ingests daily factory cutting reports and packing lists (`.csv` and `.xlsx`).
-- Validates every row against party, lot, and mass-balance rules, committing valid events and reporting rejected rows with line numbers and exact reasons.
-- Ready-to-use templates included at `backend/data/samples/`.
+Edit `backend/.env` and set `DATABASE_URL` to your PostgreSQL database and `JWT_SECRET` to a local secret of at least 16 characters. Set `FRONTEND_URL` to the frontend's actual origin; for the default local setup use `http://localhost:3000`. Do not commit real credentials.
 
-### 10. Dynamic Configuration Engine (`/settings`)
-- Add or update **Process Steps**, **Loss Limits**, **Enforcement Modes (`BLOCK`/`FLAG`)**, **Emission Factors**, **Certificate Types**, **Default Allocation Strategy**, and **Custom Passport Fields** via configuration alone—no code edits or restarts required.
+The backend also supports `PORT`, `NODE_ENV`, `CACHE_DIR`, and `UPLOAD_DIR`; see [`backend/.env.example`](backend/.env.example) for the available settings.
 
----
+Install dependencies and apply the existing migrations:
 
-## System Architecture
+```powershell
+npm.cmd install
+npx.cmd prisma migrate deploy
+```
+
+To populate an **empty or disposable demo database**, run the seed once:
+
+```powershell
+npm.cmd run db:seed
+```
+
+> **Seed warning:** `db:seed` deletes and recreates application records, including users, lots, events, evidence, and passports. Do not run it against data you need to keep.
+
+Start the API:
+
+```powershell
+npm.cmd run dev
+```
+
+The default API address is `http://localhost:4000`.
+
+### 2. Configure and start the frontend
+
+Open a second PowerShell window from the `threadtrace` directory:
+
+```powershell
+cd frontend
+npm.cmd install
+```
+
+For the default local API, the frontend falls back to `http://localhost:4000/api/v1`. To use another API, create `frontend/.env.local`:
+
+```dotenv
+NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
+```
+
+Start the app:
+
+```powershell
+npm.cmd run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). `npm.cmd` and `npx.cmd` are used above to work around PowerShell systems that block `npm.ps1`; on other platforms, use `npm` and `npx`.
+
+### Local links
+
+| Resource | Address |
+| --- | --- |
+| Workspace | [localhost:3000](http://localhost:3000) |
+| Sample public passport | [DPP-2026-NW-001](http://localhost:3000/passport/DPP-2026-NW-001) |
+| API health | [localhost:4000/api/v1/health](http://localhost:4000/api/v1/health) |
+| Swagger / OpenAPI | [localhost:4000/api/docs](http://localhost:4000/api/docs) |
+
+## Demo roles and sample data
+
+Use the **View as** selector in the top bar to switch between the seeded demo personas. Public passport pages do not require a login.
+
+| Persona | Intended demo view |
+| --- | --- |
+| **EU Auditor** | Inspect system records, audits, and configuration. |
+| **Factory Admin** | Manage production records, evidence, imports, and passports. |
+| **NordicWear** | Explore the NordicWear brand view. |
+| **EuroStyle** | Explore the EuroStyle brand view. |
+| **Public Consumer** | View public information and QR passports. |
+
+The seed includes example lots and passports:
+
+| Example | Use |
+| --- | --- |
+| `LOT-SHIP-NW-01` | Backward trace from a NordicWear shipment. |
+| `LOT-RAW-ORG-01` | Forward trace from an upstream organic material lot. |
+| `DPP-2026-NW-001` | Sample NordicWear public passport. |
+| `DPP-2026-NW-002` | Example used to inspect claim capping. |
+| `DPP-2026-ES-001` | Sample EuroStyle passport. |
+
+Sample cutting and packing import files are in [`backend/data/samples`](backend/data/samples). Available demo data depends on the state of the database; use the seed only when it is safe to replace that data.
+
+## Using the application
+
+### Overview
+
+The dashboard summarizes parties, lots, events, passports, active certificates, cached snapshots, and available expiry alerts. Select a card or workspace shortcut to open its module. The top bar reports API and database status. Use **Theme** in the sidebar to switch between light and dark workspace modes.
+
+### Parties and facilities
+
+Choose **Parties & facilities** to browse suppliers and factories. An auditor or factory admin can register a party by providing its code, type, location, and business details, then add production lines with a process type and capacity. Audience views filter selected confidential fields.
+
+### Lots, events, and integrity
+
+1. Open **Lots & events** and create or select a lot.
+2. Record a processing step such as `CUT`, `SEW`, `PACK`, or `SHIP`, including the facility and input/output weights.
+3. Use **Split** to create two child lots in the current UI, or **Merge** to combine two parents into a child lot.
+4. Append a **CORRECTION** event when an adjustment is needed; existing event records are not edited through the normal workflow.
+5. Run the lot's hash-chain verification to check its recorded history for integrity.
+
+Process loss is assessed using the configured limit and `BLOCK` or `FLAG` mode. A hash-chain check helps detect changes to recorded history; it does not independently establish that the original data was accurate.
+
+### Forward and backward trace
+
+Open **Traceability**, choose a direction, enter a lot or style identifier, and run the trace:
+
+- **Backward:** start with `LOT-SHIP-NW-01` to explore upstream sources.
+- **Forward:** start with `LOT-RAW-ORG-01` to explore downstream products and affected passports.
+
+The results display paths, lots, split/merge edges, and query time. Quick presets are available on the page.
+
+### Certificates and claims
+
+In **Certificates**, an auditor or factory admin can attach a certificate or test report by entering its type, issuer, scope, facility, validity dates, and certified percentage where applicable. The page supports opening uploaded files and managing expiry or renewal.
+
+The expiry simulation changes the certificate's state and can affect related passport claims. Use it with demo records. Public passport claims are assembled using available lineage and evidence; cached public snapshots also apply expiry filtering when read.
+
+### Passports and environmental footprint
+
+Open **Product passports**, select a passport, and inspect its versions, claims, footprint, and QR code. **Open Public Page** opens the consumer-facing view. An auditor or factory admin can create a passport or publish a new version with a `MASS` or `PIECE_COUNT` allocation method.
+
+The footprint is an estimate based on available process data and configured factors. Its usefulness depends on the quality and completeness of those inputs.
+
+### Imports
+
+Open **Imports**, download a sample if needed, select an import type and CSV or `.xlsx` file, and upload it. The result reports accepted and rejected rows with reasons. Accepted rows may create production events, so imports change database state.
+
+### Compliance and configuration
+
+**Compliance** displays checks for over-claimed content, expired certificates, excess process loss, orphan lots, confidentiality, and cached passport readiness. The demo also includes a cross-brand access check.
+
+**Settings** lets an auditor or factory admin configure process rules, emission factors, certificate types, default allocation, and custom passport fields. Changes affect future operations or passport publication and are stored in the database.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    Consumer["Consumer / QR Scan"] --> NextJS["Next.js 15 App Router<br/>(Frontend UI & Public DPP)"]
-    Partner["Brand / Auditor / Factory"] --> NextJS
-    NextJS -->|REST + JWT| Express["Express.js + TypeScript API<br/>(RBAC, Zod, RFC 9457, OpenAPI)"]
-
-    Express --> Services["Domain Services<br/>(Trace, Mass Balance, Footprint,<br/>Evidence, Passport, Import, Audit)"]
-    Services --> Patterns["Design Patterns<br/>(State, Composite, Visitor, Strategy,<br/>Builder, Proxy, Adapter, Observer)"]
-
-    Services -->|Prisma ORM + pg Pool| Postgres[("PostgreSQL 18 / Neon<br/>14 Tables + Recursive CTEs")]
-    Services -->|CachePort| Cache["Hybrid LRU + Disk JSON Cache<br/>(High-Availability Fallback)"]
-    Services -->|StoragePort| Storage["Local Disk / S3-Ready Storage<br/>(Certificate PDFs)"]
+    User[Factory / Brand / Auditor] --> Web[Next.js workspace]
+    Consumer[Consumer / QR scan] --> Web
+    Web -->|REST + JWT| API[Express API]
+    API --> Services[Domain services and patterns]
+    Services --> DB[(PostgreSQL)]
+    Services --> Cache[Memory LRU + disk passport cache]
+    Services --> Storage[Local evidence file storage]
 ```
 
-### Design Patterns Used
+- **Frontend:** Next.js App Router, React, TypeScript, and Tailwind CSS.
+- **Backend:** Express and TypeScript, with Zod validation, JWT authentication, structured logging, and Problem Details error responses.
+- **Database:** PostgreSQL through Prisma and `pg`; recursive queries traverse indexed lot relationships.
+- **Storage:** Local evidence files and passport snapshots are accessed through storage and cache ports.
+- **Expiry:** A scheduled sweep and observers support certificate alerts and dependent passport updates when the long-running backend is active.
 
-| Pattern | Implementation | Purpose |
-|---|---|---|
-| **State** | `backend/src/patterns/lotState.ts` | Guards legal lot lifecycle transitions (`RECEIVED → IN_PROCESS → SPLIT/MERGED → COMPLETED → SHIPPED / FLAGGED`). |
-| **Composite** | `backend/src/patterns/lotComposite.ts` | Models multi-level supply-chain DAG nodes uniformly for traversal and roll-ups. |
-| **Visitor** | `backend/src/patterns/lineageVisitor.ts` | `FootprintRollupVisitor` & `ClaimVerificationVisitor` separate calculations from lineage traversal. |
-| **Strategy** | `backend/src/patterns/allocationStrategy.ts` | Switches footprint allocation dynamically between `MassAllocationStrategy` and `PieceCountAllocationStrategy`. |
-| **Builder** | `backend/src/patterns/passportBuilder.ts` | Assembles versioned passports cleanly with dynamic config-driven custom fields. |
-| **Proxy** | `backend/src/patterns/audienceProxy.ts` | Enforces strict Public / Brand / Auditor DTO projections and strips confidential fields. |
-| **Adapter** | `backend/src/patterns/importAdapter.ts`, `backend/src/ports/*.port.ts` | Unifies `.csv` / `.xlsx` import parsing, abstracts file storage (`StoragePort`), and abstracts passport caching (`CachePort`). |
-| **Observer** | `backend/src/patterns/expiryObserver.ts` | Decouples certificate expiry detection from alert creation and automatic passport claim revocation. |
-
-### Performance Benchmark (200,000 Lots & 2,000,000 Events)
-
-Tested via `npm run benchmark:qa1` on local PostgreSQL 18 across 6 process levels with bidirectional indexes on `lot_edges`:
-
-| Operation | Dataset Size | Measured Latency |
-|---|---|---|
-| **6-Level Backward Trace** | 200,000 lots · 2,000,000 events | **26.82 ms** |
-| **6-Level Forward Trace** | 200,000 lots · 2,000,000 events | **0.74 ms** |
-
----
-
-## Project Structure
+### Repository layout
 
 ```text
 threadtrace/
-├── backend/                          # Express + TypeScript + Prisma API (Port 4000)
-│   ├── api/index.ts                  # Vercel serverless entrypoint
-│   ├── vercel.json                   # Vercel routing configuration
-│   ├── prisma/
-│   │   ├── schema.prisma             # 14-table relational + DAG + JSONB schema
-│   │   └── migrations/
-│   ├── data/
-│   │   ├── samples/                  # Sample cutting_report_sample.csv & packing_list_sample.xlsx
-│   │   ├── uploads/                  # Local evidence PDF storage
-│   │   └── passport-cache/           # Local JSON snapshot cache
+├── backend/
+│   ├── api/                  # Serverless entry point
+│   ├── data/samples/         # Example CSV and Excel imports
+│   ├── prisma/               # Schema and migrations
 │   └── src/
-│       ├── config/                   # Zod-validated env config & defaults
-│       ├── db/                       # PrismaClient singleton & pg.Pool
-│       ├── docs/openapi.ts           # OpenAPI 3.0 spec (/api/docs)
-│       ├── errors/problemDetails.ts  # RFC 9457 Problem Details error handler
-│       ├── middleware/               # Auth JWT, RBAC/brand-scoping, Pino traceId logger
-│       ├── patterns/                 # 8 GoF pattern implementations
-│       ├── ports/                    # CachePort & StoragePort interfaces/adapters
-│       ├── routes/                   # REST controllers (/api/v1/*)
-│       ├── services/                 # Core domain services
-│       └── scripts/                  # seed-demo.ts, verify-all.ts, benchmark-qa1.ts
-└── frontend/                         # Next.js 15 App Router + Tailwind CSS (Port 3000)
-    └── src/
-        ├── app/
-        │   ├── page.tsx              # Executive Dashboard
-        │   ├── parties/page.tsx      # Suppliers, Factories & Production Lines
-        │   ├── lots/page.tsx         # Lots, Events, Split/Merge & Hash Verification
-        │   ├── trace/page.tsx        # Multi-Tier Backward & Forward Trace Viewer
-        │   ├── evidence/page.tsx     # Certificates, Alerts & Expiry Control
-        │   ├── passports/page.tsx    # Passport Registry, Versions & Audience Views
-        │   ├── passport/[code]/      # Mobile-first Public QR Passport Page
-        │   ├── imports/page.tsx      # CSV & Excel Bulk Ingestion
-        │   ├── compliance/page.tsx   # Compliance Audit & Privacy Scanner
-        │   ├── settings/page.tsx     # Dynamic Process, Cert & Field Configuration
-        │   └── loading.tsx           # Route transition skeleton
-        ├── components/
-        │   ├── AppShell.tsx          # Fixed sidebar, live DB status & role switcher
-        │   └── Skeleton.tsx          # Reusable shimmer skeleton components
-        └── lib/                      # Typed API client & auth context
+│       ├── config/           # Environment and default configuration
+│       ├── middleware/       # Authentication, access checks, request tracing
+│       ├── patterns/         # Domain design patterns
+│       ├── ports/            # Cache and file-storage interfaces
+│       ├── routes/           # API endpoints
+│       ├── scripts/          # Demo seed, verification, benchmark
+│       └── services/         # Domain logic
+└── frontend/
+    ├── public/               # Static assets
+    └── src/                  # Pages, shared components, and API client
 ```
 
----
+## Design patterns
 
-## Local Development Setup
+| Pattern | Application |
+| --- | --- |
+| **State** | Controls allowed lot lifecycle transitions. |
+| **Composite** | Represents connected lots for lineage operations. |
+| **Visitor** | Separates footprint and claim calculations from traversal. |
+| **Strategy** | Selects mass or piece-count footprint allocation. |
+| **Builder** | Assembles passport payloads. |
+| **Proxy** | Projects data for different audiences and filters selected confidential fields. |
+| **Adapter** | Handles CSV/Excel inputs and abstracts storage and caching. |
+| **Observer** | Connects evidence-expiry events to alerts and passport updates. |
 
-### Prerequisites
-- **Node.js** 20+ (tested on v26.13.0)
-- **PostgreSQL** 16+ (tested on PostgreSQL 18.4)
+## API reference
 
-### 1. Clone Repository
-```bash
-git clone https://github.com/ashiqurrhmn/ThreadTrace.git
-cd ThreadTrace
+The interactive API documentation is available at [localhost:4000/api/docs](http://localhost:4000/api/docs) when the backend is running. API routes use the `/api/v1` prefix.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /health` | Database and cache status. |
+| `POST /auth/login`, `POST /auth/demo-switch` | Credential login and demo persona selection. |
+| `GET /parties`, `POST /parties`, `POST /parties/lines` | Parties and production lines. |
+| `GET /lots`, `POST /lots`, `POST /lots/:id/events` | Lot records and events. |
+| `POST /lots/:id/split`, `POST /lots/merge` | Split and merge operations. |
+| `GET /trace/backward/:identifier`, `GET /trace/forward/:identifier` | Lineage tracing. |
+| `GET /evidences`, `POST /evidences` | Evidence and certificate management. |
+| `GET /passports/:code`, `POST /passports/:code/versions` | Audience-scoped passport and publishing. |
+| `GET /public/passports/:code` | Public passport JSON. |
+| `POST /imports/upload` | CSV and Excel import. |
+| `GET /audit/defects`, `GET /audit/confidentiality` | Audit reports. |
+| `GET /config`, `PUT /config/*` | Configuration. |
+
+Use Swagger for request schemas, authentication requirements, and the full route list.
+
+## Verification and benchmarks
+
+From `backend`:
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run verify
+npm.cmd run benchmark:qa1
 ```
 
-### 2. Configure & Start Backend
-```bash
-cd backend
-cp .env.example .env
-# Update DATABASE_URL and JWT_SECRET in .env
-npm install
-npx prisma migrate deploy
-npm run db:seed
-npm run dev
-```
-Backend runs at `http://localhost:4000` (Swagger UI at `http://localhost:4000/api/docs`).
+From `frontend`:
 
-### 3. Configure & Start Frontend
-```bash
-cd ../frontend
-# Create .env.local with: NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
-npm install
-npm run dev
-```
-Frontend runs at `http://localhost:3000`.
-
-### 4. Verification & Scale Benchmark Scripts
-```bash
-cd backend
-npm run typecheck       # TypeScript strict check
-npm run verify          # Automated end-to-end suite (mass balance, trace, claims, privacy, cache, hash chain, CSV import, config)
-npm run benchmark:qa1   # 200,000 lots + 2,000,000 events recursive trace benchmark
+```powershell
+npm.cmd run typecheck
+npm.cmd run build
 ```
 
----
+> **Use a disposable test database for state-changing checks.** The verification script imports sample rows and upserts a process configuration. The benchmark creates and drops objects in a `qa1_bench` schema and generates a large dataset. The seed replaces application data.
 
-## Pre-Seeded Accounts & Sample Passports
+The project documentation previously recorded a local benchmark on 200,000 lots and 2,000,000 events: 26.82 ms backward and 0.74 ms forward. These are historical measurements from one environment, not a guarantee of current performance; run the benchmark in a suitable test database to measure your own setup.
 
-All accounts use password `Password123!` (or switch instantly via the **View As** bar in the UI):
+## Demo and deployment considerations
 
-| Role | Email | Scope |
-|---|---|---|
-| **EU Auditor** | `auditor@eu-compliance.org` | Full system access, compliance audits, all brands & confidential fields |
-| **Factory Admin** | `admin@gazipurknit.bd` | Create lots, record events, split/merge, upload evidence, publish passports |
-| **Brand A (NordicWear AB)** | `sourcing@nordicwear.se` | Scoped strictly to NordicWear lots & passports (Sweden) |
-| **Brand B (EuroStyle GmbH)** | `sourcing@eurostyle.de` | Scoped strictly to EuroStyle lots & passports (Germany) |
-| **Public Consumer** | *(No login required)* | Public QR passport views only (`/passport/DPP-2026-NW-001`) |
+- **Demo authentication:** The current demo-switch endpoint can issue seeded role tokens without a password. Restrict or remove this mechanism and review authorization before exposing the application to untrusted users or real business data.
+- **Public cache fallback:** When PostgreSQL is unavailable, the backend can serve an already cached public passport snapshot. This requires a running backend and a matching available cache entry; it does not make all database-backed features available offline.
+- **Files and serverless environments:** Evidence uploads and passport snapshots use local disk; on Vercel the configured path is temporary storage. Persistent, shared storage and an appropriate cache are needed if files must survive instance replacement or be shared across instances.
+- **Expiry scheduling:** The recurring sweep is scheduled by the long-running backend bootstrap. A serverless deployment needs an external scheduling mechanism if recurring sweeps are required.
+- **Compliance:** The app provides traceability and claim-checking workflows for demonstration. Its output and sustainability estimates do not by themselves certify legal or regulatory compliance.
 
----
+## Author
 
-## Core REST API Endpoints (`/api/v1`)
-
-| Method & Path | Description |
-|---|---|
-| `GET /health` | System, PostgreSQL reachability & cache status |
-| `POST /auth/login` · `POST /auth/demo-switch` | JWT authentication & role switching |
-| `GET /parties` · `POST /parties` · `POST /parties/lines` | Suppliers, factories & production lines |
-| `GET /lots` · `POST /lots` · `POST /lots/:id/events` | Lots & hash-chained events with mass balance |
-| `POST /lots/:id/split` · `POST /lots/merge` | 1→N lot split & N→1 lot merge |
-| `GET /lots/:id/footprint` · `GET /lots/:id/verify` | Footprint roll-up & per-lot SHA-256 chain verification |
-| `GET /trace/backward/:id` · `GET /trace/forward/:id` | Multi-tier `WITH RECURSIVE` lineage trace |
-| `GET /evidences` · `POST /evidences` · `POST /evidences/:id/simulate-expire` | Certificate upload, expiry alerts & claim revocation |
-| `GET /public/passports/:code` | Public QR Passport JSON (ETag + offline cache fallback) |
-| `GET /passports/:code` · `POST /passports/:code/versions` | Audience-scoped passports & version publishing |
-| `POST /imports/upload` | Bulk CSV / `.xlsx` import with row-level validation |
-| `GET /audit/defects` · `GET /audit/confidentiality` | Compliance exception & public privacy leak scanners |
-| `GET /config` · `PUT /config/*` | Dynamic process steps, cert types & custom passport fields |
-
----
-
-## Author & Contact
-
-**Ashiqur Rahman**
-
-- **Portfolio:** [ashiqur.me](https://ashiqur.me)
-- **LinkedIn:** [linkedin.com/in/ashiqur-rahman00](https://www.linkedin.com/in/ashiqur-rahman00/)
-- **GitHub:** [github.com/ashiqurrhmn](https://github.com/ashiqurrhmn)
-- **Email:** [ashiqur1312@gmail.com](mailto:ashiqur1312@gmail.com)
+**Ashiqur Rahman** · [Portfolio](https://ashiqur.me) · [LinkedIn](https://www.linkedin.com/in/ashiqur-rahman00/) · [GitHub](https://github.com/ashiqurrhmn)

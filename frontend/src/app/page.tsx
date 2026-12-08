@@ -2,260 +2,73 @@
 
 import Link from 'next/link';
 import React, { useEffect, useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowRight,
-  Award,
-  Building2,
-  CheckCircle2,
-  FileSpreadsheet,
-  GitBranch,
-  Layers,
-  QrCode,
-  ShieldCheck,
-} from 'lucide-react';
+import { AlertTriangle, ArrowRight, Award, Building2, FileSpreadsheet, GitBranch, Layers, QrCode, Settings, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { KpiGridSkeleton } from '@/components/Skeleton';
 
 interface OverviewResponse {
-  dbHealth: { reachable: boolean; latencyMs: number };
   offlineMode: boolean;
-  counts?: {
-    parties: number;
-    lots: number;
-    events: number;
-    passports: number;
-    activeCerts: number;
-    expiringAlerts: number;
-    importJobs: number;
-  };
+  counts?: { parties: number; lots: number; events: number; passports: number; activeCerts: number; expiringAlerts: number; importJobs: number };
   cache: { memoryEntries: number; diskEntries: number; cacheDir: string };
   cachedPassports: string[];
 }
-
-interface AlertItem {
-  id: string;
-  daysRemaining: number;
-  message: string;
-  evidence: {
-    certificateNumber: string;
-    certTypeCode: string;
-    validUntil: string;
-  };
-}
+interface AlertItem { id: string; daysRemaining: number; message: string; evidence: { certificateNumber: string; certTypeCode: string; validUntil: string } }
 
 export default function DashboardPage() {
   const { token, user } = useAuth();
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    apiFetch<OverviewResponse>('/audit/overview', { token })
-      .then(setOverview)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-
-    if (token) {
-      apiFetch<{ items: AlertItem[] }>('/evidences/alerts?unacknowledged=true', { token })
-        .then((r) => setAlerts(r.items))
-        .catch(() => setAlerts([]));
-    } else {
-      setAlerts([]);
-    }
+    let active = true;
+    setLoading(true); setError(false);
+    apiFetch<OverviewResponse>('/audit/overview', { token }).then((data) => { if (active) setOverview(data); }).catch(() => { if (active) { setOverview(null); setError(true); } }).finally(() => { if (active) setLoading(false); });
+    if (token) apiFetch<{ items: AlertItem[] }>('/evidences/alerts?unacknowledged=true', { token }).then((data) => { if (active) setAlerts(data.items); }).catch(() => { if (active) setAlerts([]); });
+    else setAlerts([]);
+    return () => { active = false; };
   }, [token]);
 
   const counts = overview?.counts;
-
-  const kpis = [
-    { label: 'Parties & Mills', value: counts?.parties ?? '—', icon: Building2, href: '/parties', color: 'text-blue-600 bg-blue-50' },
-    { label: 'Tracked Lots', value: counts?.lots ?? '—', icon: Layers, href: '/lots', color: 'text-indigo-600 bg-indigo-50' },
-    { label: 'Hash-Chained Events', value: counts?.events ?? '—', icon: GitBranch, href: '/trace', color: 'text-emerald-600 bg-emerald-50' },
-    { label: 'Published Passports', value: counts?.passports ?? '—', icon: QrCode, href: '/passports', color: 'text-teal-600 bg-teal-50' },
-    { label: 'Valid Certificates', value: counts?.activeCerts ?? '—', icon: Award, href: '/evidence', color: 'text-amber-600 bg-amber-50' },
-    { label: 'Cached Passport Snapshots', value: overview?.cache.diskEntries ?? '—', icon: ShieldCheck, href: '/compliance', color: 'text-purple-600 bg-purple-50' },
+  const metrics = [
+    { label: 'Supply chain parties', value: counts?.parties, icon: Building2, href: '/parties', note: 'Suppliers & facilities' },
+    { label: 'Tracked lots', value: counts?.lots, icon: Layers, href: '/lots', note: 'Across your supply chain' },
+    { label: 'Production events', value: counts?.events, icon: GitBranch, href: '/trace', note: 'Recorded in the ledger' },
+    { label: 'Product passports', value: counts?.passports, icon: QrCode, href: '/passports', note: 'In the passport registry' },
+    { label: 'Active certificates', value: counts?.activeCerts, icon: Award, href: '/evidence', note: 'Supporting your claims' },
+    { label: 'Cached snapshots', value: overview?.cache.diskEntries, icon: ShieldCheck, href: '/compliance', note: 'Available in local cache' },
+  ];
+  const modules = [
+    { title: 'Explore traceability', desc: 'Follow materials through every stage of production.', href: '/trace', icon: GitBranch },
+    { title: 'Manage certificates', desc: 'Review evidence and upcoming expiration dates.', href: '/evidence', icon: Award },
+    { title: 'Product passports', desc: 'Create, publish and review product information.', href: '/passports', icon: QrCode },
+    { title: 'Review compliance', desc: 'Investigate claims, process loss and data privacy.', href: '/compliance', icon: ShieldCheck },
+    { title: 'Import production data', desc: 'Bring in factory reports from CSV or Excel.', href: '/imports', icon: FileSpreadsheet },
+    { title: 'Configure your rules', desc: 'Manage process steps, certificates and fields.', href: '/settings', icon: Settings },
   ];
 
-  return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="card p-6 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white border-0">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold mb-2">
-              EU ESPR Textile Compliance · Digital Product Passport Platform
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight">
-              Garment Supply-Chain Traceability &amp; Digital Product Passports
-            </h1>
-            <p className="text-slate-300 text-sm mt-1 max-w-2xl">
-              End-to-end lineage from Bangladeshi spinning &amp; fabric mills to EU retail cartons, with mass balance enforcement, automatic certificate expiry claim drop, environmental footprint roll-up, and DB-resilient QR passports.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href="/trace"
-              className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm inline-flex items-center gap-1.5 transition"
-            >
-              Trace a Carton <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/passport/DPP-2026-NW-001"
-              target="_blank"
-              className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold text-sm inline-flex items-center gap-1.5 transition"
-            >
-              View QR Passport <QrCode className="w-4 h-4" />
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* Offline Notice if Database is Unavailable */}
-      {overview?.offlineMode && (
-        <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-            <div>
-              <div className="font-semibold text-amber-900 text-sm">Database Offline — High-Availability Passport Cache Active</div>
-              <div className="text-xs text-amber-800">
-                Primary database queries are temporarily unavailable, but <strong>{overview.cache.diskEntries} public passport snapshots</strong> remain live from resilience cache.
-              </div>
-            </div>
-          </div>
-          <Link
-            href="/passport/DPP-2026-NW-001"
-            target="_blank"
-            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold shrink-0"
-          >
-            Open Cached Passport
-          </Link>
-        </div>
-      )}
-
-      {/* KPI Grid */}
-      {loading && !overview ? (
-        <KpiGridSkeleton count={6} />
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {kpis.map((k) => {
-            const Icon = k.icon;
-            return (
-              <Link key={k.label} href={k.href} className="card p-5 hover:border-emerald-300 transition flex items-center justify-between">
-                <div>
-                  <div className="text-xs font-medium text-slate-500">{k.label}</div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1">{k.value}</div>
-                </div>
-                <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${k.color}`}>
-                  <Icon className="w-5 h-5" />
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Expiry Alerts Banner */}
-      {alerts.length > 0 && (
-        <div className="card p-5 border-amber-200 bg-amber-50/50">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="font-semibold text-amber-950 flex items-center gap-2 text-sm">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
-              Certificate Expiry Alerts (30-Day Renewal Window)
-            </h2>
-            <Link href="/evidence" className="text-xs font-semibold text-amber-800 hover:underline">
-              Manage Certificates →
-            </Link>
-          </div>
-          <div className="space-y-2">
-            {alerts.slice(0, 4).map((a) => (
-              <div key={a.id} className="bg-white rounded-lg border border-amber-200 px-3.5 py-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <span className="font-semibold text-slate-900">{a.evidence.certificateNumber}</span>{' '}
-                  <span className="text-slate-600">— {a.message}</span>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full font-semibold shrink-0 ml-2 ${
-                    a.daysRemaining <= 0 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {a.daysRemaining <= 0 ? 'EXPIRED' : `${a.daysRemaining}d left`}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Platform Modules & Capabilities Grid */}
-      <div className="card p-6">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="font-bold text-slate-900">Platform Modules &amp; Capabilities</h2>
-            <p className="text-xs text-slate-500">
-              Active session: <strong>{user.name}</strong> ({user.role}). Switch audience roles in the top bar to preview role-based access and brand isolation.
-            </p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-          {[
-            {
-              title: 'Multi-Tier Backward & Forward Lineage Trace',
-              desc: 'Trace finished export cartons back to spinning mills, or trace raw yarn lots forward across splits and merges to affected shipments.',
-              href: '/trace',
-            },
-            {
-              title: 'Automated Compliance & Mass-Balance Auditing',
-              desc: 'Continuously monitor process loss limits, organic and recycled claim coverage, certificate validity, and lineage completeness.',
-              href: '/compliance',
-            },
-            {
-              title: 'Certificate Lifecycle & Automatic Claim Protection',
-              desc: 'Manage GOTS, GRS, OEKO-TEX, and ISO certificates with 30-day renewal alerts and automatic removal of expired claims from passports.',
-              href: '/evidence',
-            },
-            {
-              title: 'Environmental Footprint & QR Product Passports',
-              desc: 'Compute per-garment water, energy, and CO₂e footprint by mass or piece count, and publish versioned QR Digital Product Passports.',
-              href: '/passports',
-            },
-            {
-              title: 'Bulk Factory CSV & Excel Ingestion',
-              desc: 'Import daily cutting reports and packing lists with automated row-level mass-balance validation and exception reporting.',
-              href: '/imports',
-            },
-            {
-              title: 'Dynamic Process, Certificate & Passport Rules',
-              desc: 'Configure process stages, allowed loss thresholds, emission factors, certificate types, and custom passport attributes.',
-              href: '/settings',
-            },
-          ].map((item) => (
-            <Link
-              key={item.title}
-              href={item.href}
-              className="p-4 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/30 transition flex items-start gap-3"
-            >
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-              <div>
-                <div className="font-semibold text-slate-900">{item.title}</div>
-                <div className="text-xs text-slate-600 mt-0.5">{item.desc}</div>
-              </div>
-            </Link>
-          ))}
-        </div>
-      </div>
-
-      {/* Workspace Summary */}
-      <div className="card p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-        <div className="flex items-center gap-2">
-          <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-          <span>Active Workspace: <strong>Gazipur Knitwear Export Factory</strong> · Connected Buyers: <strong>NordicWear AB</strong> &amp; <strong>EuroStyle GmbH</strong>.</span>
-        </div>
-        <Link href="/compliance" className="text-emerald-700 font-semibold hover:underline">
-          Open Compliance Center →
-        </Link>
-      </div>
+  return <div className="space-y-7">
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div><p className="text-xs font-bold uppercase tracking-[.16em] text-emerald-700">Your workspace</p><h1 className="mt-2 text-3xl font-bold tracking-tight text-[#172d25] sm:text-4xl">Supply chain overview</h1><p className="mt-2 text-sm text-slate-500">A clearer view of your materials, production and product passports.</p></div>
+      <Link href="/trace" className="inline-flex items-center gap-2 rounded-xl bg-[#173e30] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#24583f]">Trace a lot <ArrowRight size={16} /></Link>
     </div>
-  );
+
+    <section className="relative overflow-hidden rounded-2xl bg-[#183c30] px-6 py-7 text-white sm:px-8 sm:py-8">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-14 -top-32 h-72 w-72 rounded-full border-[42px] border-white/[.04]" />
+      <div className="relative flex flex-wrap items-end justify-between gap-5"><div className="max-w-2xl"><p className="text-xs font-bold uppercase tracking-[.16em] text-[#bce6a8]">From source to finished product</p><h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Know the story behind every garment.</h2><p className="mt-2 max-w-xl text-sm leading-6 text-emerald-50/75">Connect production records, verified evidence and product passports in one place.</p></div><Link href="/passport/DPP-2026-NW-001" target="_blank" className="inline-flex items-center gap-2 rounded-xl bg-[#c1e8ad] px-4 py-2.5 text-sm font-semibold text-[#173b2c] hover:bg-[#d4f1c5]">Explore a passport <ArrowRight size={16} /></Link></div>
+    </section>
+
+    {overview?.offlineMode && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><div className="flex items-start gap-3"><AlertTriangle size={19} className="mt-0.5 shrink-0" /><div><strong>Database unavailable</strong><p className="mt-1 text-xs leading-5">{overview.cache.diskEntries} cached passport snapshots are available. Other database-backed features may be unavailable.</p></div></div><Link href="/passport/DPP-2026-NW-001" className="font-semibold underline">Open sample passport</Link></div>}
+    {error && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Could not load the workspace overview. Check the API connection and try refreshing.</div>}
+
+    <section><div className="mb-4 flex items-end justify-between"><div><h2 className="text-lg font-bold text-slate-900">At a glance</h2><p className="mt-1 text-xs text-slate-500">Your current workspace activity</p></div></div>
+      {loading && !overview ? <KpiGridSkeleton count={6} /> : <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{metrics.map((metric) => { const Icon = metric.icon; return <Link href={metric.href} key={metric.label} className="card group p-5 transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md"><div className="flex items-start justify-between"><span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#eef6ec] text-[#427454]"><Icon size={19} /></span><ArrowRight size={16} className="text-slate-300 transition group-hover:text-emerald-700" /></div><div className="mt-4 text-3xl font-bold tracking-tight text-slate-900">{metric.value ?? '—'}</div><div className="mt-1 text-sm font-semibold text-slate-700">{metric.label}</div><div className="mt-1 text-xs text-slate-400">{metric.note}</div></Link>; })}</div>}
+    </section>
+
+    {alerts.length > 0 && <section className="card border-amber-200 p-5"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><AlertTriangle size={18} className="text-amber-600" /> Certificate alerts</h2><p className="mt-1 text-xs text-slate-500">Certificates requiring your attention</p></div><Link href="/evidence" className="text-xs font-semibold text-emerald-700 hover:underline">Manage certificates →</Link></div><div className="divide-y divide-slate-100">{alerts.slice(0, 4).map((alert) => <div key={alert.id} className="flex items-center justify-between gap-3 py-3 text-xs"><div><span className="font-semibold text-slate-800">{alert.evidence.certificateNumber}</span><p className="mt-1 text-slate-500">{alert.message}</p></div><span className={`shrink-0 rounded-full px-2.5 py-1 font-semibold ${alert.daysRemaining <= 0 ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'}`}>{alert.daysRemaining <= 0 ? 'Expired' : `${alert.daysRemaining} days left`}</span></div>)}</div></section>}
+
+    <section><div className="mb-4"><h2 className="text-lg font-bold text-slate-900">Explore your workspace</h2><p className="mt-1 text-xs text-slate-500">Signed in as {user.name}. Use the audience selector to change your view.</p></div><div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{modules.map((module) => { const Icon = module.icon; return <Link key={module.href} href={module.href} className="card group flex items-start gap-4 p-5 transition hover:border-emerald-300 hover:shadow-md"><span className="rounded-xl bg-[#eef6ec] p-2.5 text-[#427454]"><Icon size={19} /></span><span className="min-w-0 flex-1"><span className="block text-sm font-bold text-slate-800">{module.title}</span><span className="mt-1 block text-xs leading-5 text-slate-500">{module.desc}</span></span><ArrowRight size={16} className="mt-1 text-slate-300 group-hover:text-emerald-700" /></Link>; })}</div></section>
+  </div>;
 }

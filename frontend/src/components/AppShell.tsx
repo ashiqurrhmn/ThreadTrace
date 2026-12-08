@@ -1,188 +1,115 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  Building2,
-  Database,
-  FileSpreadsheet,
-  GitBranch,
-  LayoutDashboard,
-  Layers,
-  QrCode,
-  Settings,
-  ShieldCheck,
-  Award,
-  ExternalLink,
-} from 'lucide-react';
+import { Award, Building2, ChevronDown, ExternalLink, FileSpreadsheet, GitBranch, Layers, LayoutDashboard, Menu, Moon, QrCode, Settings, ShieldCheck, Sun, X } from 'lucide-react';
 import { API_BASE } from '@/lib/api';
 import { PersonaKey, useAuth } from '@/lib/auth-context';
 
-const NAV_ITEMS = [
-  { href: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/parties', label: 'Parties & Production Lines', icon: Building2 },
-  { href: '/lots', label: 'Lots & Production Events', icon: Layers },
-  { href: '/trace', label: 'Lineage Traceability', icon: GitBranch },
-  { href: '/evidence', label: 'Certificates & Evidence', icon: Award },
-  { href: '/passports', label: 'Product Passports & QR', icon: QrCode },
-  { href: '/imports', label: 'Bulk Data Import', icon: FileSpreadsheet },
-  { href: '/compliance', label: 'Compliance & Security', icon: ShieldCheck },
-  { href: '/settings', label: 'System Configuration', icon: Settings },
+const groups = [
+  { label: 'WORKSPACE', items: [
+    { href: '/', label: 'Overview', icon: LayoutDashboard },
+    { href: '/parties', label: 'Parties & facilities', icon: Building2 },
+    { href: '/lots', label: 'Lots & events', icon: Layers },
+    { href: '/trace', label: 'Traceability', icon: GitBranch },
+  ] },
+  { label: 'ASSURANCE', items: [
+    { href: '/evidence', label: 'Certificates', icon: Award },
+    { href: '/passports', label: 'Product passports', icon: QrCode },
+    { href: '/compliance', label: 'Compliance', icon: ShieldCheck },
+  ] },
+  { label: 'MANAGE', items: [
+    { href: '/imports', label: 'Imports', icon: FileSpreadsheet },
+    { href: '/settings', label: 'Settings', icon: Settings },
+  ] },
 ];
-
-const PERSONAS: Array<{ key: PersonaKey; label: string; tag: string }> = [
-  { key: 'AUDITOR', label: 'EU Auditor', tag: 'Full Access' },
-  { key: 'FACTORY_ADMIN', label: 'Factory Admin', tag: 'Gazipur Knit' },
-  { key: 'BRAND_NW', label: 'NordicWear', tag: 'Brand A' },
-  { key: 'BRAND_ES', label: 'EuroStyle', tag: 'Brand B' },
-  { key: 'PUBLIC', label: 'Public', tag: 'Consumer' },
+const personas: Array<{ key: PersonaKey; label: string }> = [
+  { key: 'AUDITOR', label: 'EU Auditor' }, { key: 'FACTORY_ADMIN', label: 'Factory Admin' },
+  { key: 'BRAND_NW', label: 'NordicWear' }, { key: 'BRAND_ES', label: 'EuroStyle' },
+  { key: 'PUBLIC', label: 'Public Consumer' },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { persona, user, switchPersona, loading } = useAuth();
-  const [dbUp, setDbUp] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<'checking' | 'online' | 'database-offline' | 'api-offline'>('checking');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const standalone = pathname.startsWith('/passport/');
+  const current = groups.flatMap((group) => group.items).find((item) => item.href === pathname);
 
-  // Public QR passport pages render standalone mobile-first view without admin chrome
-  const isStandalonePassport = pathname.startsWith('/passport/');
-
+  useEffect(() => { setMenuOpen(false); }, [pathname]);
   useEffect(() => {
-    if (isStandalonePassport) return;
+    try {
+      const saved = localStorage.getItem('tt_theme');
+      if (saved === 'light' || saved === 'dark') setTheme(saved);
+    } catch { /* Keep the default if browser storage is unavailable. */ }
+  }, []);
+  const toggleTheme = () => {
+    const next = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    try { localStorage.setItem('tt_theme', next); } catch { /* Theme still works for this session. */ }
+  };
+  useEffect(() => {
+    if (standalone) return;
     let active = true;
-    const checkHealth = async () => {
+    const check = async () => {
       try {
-        const res = await fetch(`${API_BASE}/health`, { cache: 'no-store' });
-        const data = await res.json();
-        if (active) setDbUp(Boolean(data?.database?.reachable));
-      } catch {
-        if (active) setDbUp(false);
-      }
+        const response = await fetch(`${API_BASE}/health`, { cache: 'no-store' });
+        const data = await response.json();
+        if (active) setStatus(data?.database?.reachable ? 'online' : 'database-offline');
+      } catch { if (active) setStatus('api-offline'); }
     };
-    checkHealth();
-    const timer = setInterval(checkHealth, 12000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [isStandalonePassport]);
-
-  if (isStandalonePassport) {
-    return <>{children}</>;
-  }
+    check();
+    const timer = setInterval(check, 12000);
+    return () => { active = false; clearInterval(timer); };
+  }, [standalone]);
+  if (standalone) return <>{children}</>;
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
-      {/* Fixed Sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 w-64 h-screen bg-slate-900 text-slate-100 flex flex-col border-r border-slate-800">
-        <div className="px-5 py-5 border-b border-slate-800">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-emerald-500 flex items-center justify-center text-slate-950 font-bold text-lg">
-              T
-            </div>
-            <div>
-              <div className="font-bold text-base tracking-tight text-white">ThreadTrace</div>
-              <div className="text-[11px] text-emerald-400 font-medium">EU Textile DPP Engine</div>
-            </div>
+    <div className={`workspace min-h-screen bg-[#f4efe9] ${theme === 'dark' ? 'theme-dark' : ''}`}>
+      {menuOpen && <button className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
+      <aside className={`fixed bottom-3 left-3 top-3 z-50 flex w-[260px] flex-col overflow-hidden rounded-2xl bg-[#181818] text-white shadow-lg transition-transform duration-200 lg:bottom-5 lg:left-5 lg:top-5 lg:translate-x-0 ${menuOpen ? 'translate-x-0' : '-translate-x-[110%]'}`}>
+        <div className="flex items-center justify-between px-6 pb-5 pt-6">
+          <Link href="/" className="flex items-center gap-3">
+            <Image src="/threadtrace-logo.png" alt="" width={40} height={40} className="h-10 w-10 shrink-0 object-contain" priority />
+            <span className="text-[17px] font-bold tracking-tight">ThreadTrace</span>
           </Link>
+          <button onClick={() => setMenuOpen(false)} className="rounded-lg p-1 text-slate-300 lg:hidden" aria-label="Close navigation"><X size={20} /></button>
         </div>
-
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                  active
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        <div className="flex items-center gap-3 px-6 pb-7 pt-1">
+          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#2c2c2c] text-sm font-semibold text-white">{user.name.trim().charAt(0).toUpperCase() || 'T'}</span>
+          <div className="min-w-0"><div className="truncate text-xs font-semibold text-white" title={user.name}>{user.name}</div><div className="mt-1 truncate text-[11px] text-slate-400">{personas.find((p) => p.key === persona)?.label ?? 'Workspace'}</div></div>
+        </div>
+        <nav aria-label="Main navigation" className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+          <div className="px-3 pb-3 text-[10px] font-semibold tracking-[.18em] text-slate-500">NAVIGATION</div>
+          <div className="space-y-1">{groups.flatMap((group) => group.items).map((item) => {
+              const Icon = item.icon; const active = pathname === item.href;
+              return <Link key={item.href} href={item.href} aria-current={active ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition ${active ? 'bg-[#303030] text-white' : 'text-slate-400 hover:bg-white/10 hover:text-white'}`}><Icon size={17} strokeWidth={1.7} /><span>{item.label}</span></Link>;
+            })}</div>
         </nav>
-
-        <div className="p-3 border-t border-slate-800 space-y-2 text-xs">
-          <Link
-            href="/passport/DPP-2026-NW-001"
-            target="_blank"
-            className="flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition"
-          >
-            <span className="font-medium">Open Public QR Page</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
-          <a
-            href={`${API_BASE.replace(/\/api\/v1\/?$/, '')}/api/docs`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white transition"
-          >
-            <span>API Documentation</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+        <div className="mx-5 mb-5 border-t border-white/10 pt-3">
+          <button type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium text-slate-400 transition hover:bg-white/10 hover:text-white">{theme === 'dark' ? <Sun size={17} strokeWidth={1.7} /> : <Moon size={17} strokeWidth={1.7} />}<span>Theme</span><span className="ml-auto text-[11px] text-slate-500">{theme === 'dark' ? 'Dark' : 'Light'}</span></button>
+          <Link href="/passport/DPP-2026-NW-001" target="_blank" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium text-slate-400 transition hover:bg-white/10 hover:text-white"><ExternalLink size={17} strokeWidth={1.7} /><span>Sample passport</span></Link>
         </div>
       </aside>
-
-      {/* Main Content (offset by fixed sidebar width) */}
-      <div className="flex-1 flex flex-col min-w-0 pl-64">
-        {/* Topbar */}
-        <header className="bg-white border-b border-slate-200 px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-3">
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                dbUp === true
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : dbUp === false
-                  ? 'bg-amber-50 text-amber-800 border border-amber-300'
-                  : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {dbUp === false ? (
-                <AlertTriangle className="w-3.5 h-3.5" />
-              ) : (
-                <Database className="w-3.5 h-3.5" />
-              )}
-              {dbUp === true
-                ? 'System Online'
-                : dbUp === false
-                ? 'Offline Resilience Mode — Passport Cache Active'
-                : 'Checking Status...'}
-            </span>
-            <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-slate-500">
-              <Activity className="w-3.5 h-3.5 text-emerald-600" />
-              Signed in as <strong className="text-slate-800">{user.name}</strong> ({user.role})
-            </span>
-          </div>
-
-          {/* 1-Click Audience Role Switcher */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-semibold text-slate-500 mr-1">View As:</span>
-            {PERSONAS.map((p) => (
-              <button
-                key={p.key}
-                disabled={loading}
-                onClick={() => switchPersona(p.key)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium border transition ${
-                  persona === p.key
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
+      <div className="min-w-0 lg:pl-[300px]">
+        <header className="workspace-header sticky top-0 z-30 border-b border-[#e5ded7] bg-[#f4efe9]/95 backdrop-blur">
+          <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7 lg:px-9">
+            <div className="flex items-center gap-3">
+              <button onClick={() => setMenuOpen(true)} className="rounded-lg border border-slate-200 p-2 text-slate-700 lg:hidden" aria-label="Open navigation" aria-expanded={menuOpen}><Menu size={19} /></button>
+              <div><div className="text-[11px] font-semibold uppercase tracking-[.13em] text-slate-400">ThreadTrace / Workspace</div><div className="mt-0.5 text-sm font-semibold text-slate-800">{current?.label ?? 'Workspace'}</div></div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${status === 'online' ? 'bg-emerald-50 text-emerald-800' : status !== 'checking' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-600'}`}><span className={`h-2 w-2 rounded-full ${status === 'online' ? 'bg-emerald-500' : status !== 'checking' ? 'bg-amber-500' : 'bg-slate-400'}`} />{status === 'online' ? 'System online' : status === 'database-offline' ? 'Database offline' : status === 'api-offline' ? 'API unavailable' : 'Checking status'}</span>
+              <label className="relative flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500"><span className="hidden sm:inline">View as</span><select aria-label="Switch audience" disabled={loading} value={persona} onChange={(event) => switchPersona(event.target.value as PersonaKey)} className="max-w-[140px] appearance-none bg-transparent pr-4 font-semibold text-slate-800 outline-none disabled:opacity-50">{personas.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select><ChevronDown size={14} className="pointer-events-none absolute right-2 text-slate-400" /></label>
+              <span className="hidden max-w-40 truncate text-xs text-slate-500 xl:block">{user.name}</span>
+            </div>
           </div>
         </header>
-
-        <main className="flex-1 p-6 max-w-7xl w-full mx-auto">{children}</main>
+        <main className="mx-auto w-full max-w-[1600px] px-4 py-7 sm:px-7 lg:px-9 lg:py-9">{children}</main>
       </div>
     </div>
   );

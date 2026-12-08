@@ -3,11 +3,101 @@
 @tailwind utilities;
 
 body {
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: #f4efe9;
+  color: #191919;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 .card {
-  @apply bg-white rounded-xl border border-slate-200 shadow-sm;
+  @apply rounded-2xl border bg-white;
+  border-color: #e8e4df;
+  box-shadow: 0 2px 6px rgba(26, 24, 22, 0.06);
 }
+
+button, input, select, textarea { font: inherit; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid #777; outline-offset: 2px; }
+input, select, textarea { max-width: 100%; }
+button:disabled { cursor: not-allowed; }
+::selection { background: #d2d2d2; color: #191919; }
+
+main h1.text-xl {
+  color: #191919;
+  font-size: 1.75rem;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+main h1.text-xl + p { margin-top: 0.5rem; line-height: 1.6; }
+main input:not([type="checkbox"]):not([type="radio"]),
+main select, main textarea {
+  border-color: #dedbd7;
+  background-color: #fff;
+  color: #242424;
+}
+main input::placeholder, main textarea::placeholder { color: #94a39a; }
+main table th { letter-spacing: 0.035em; }
+.workspace:not(.theme-dark) main [class~="text-[#172d25]"] { color: #191919; }
+.workspace:not(.theme-dark) main [class~="bg-[#173e30]"] { background-color: #1d1d1d; }
+.workspace:not(.theme-dark) main [class~="bg-[#173e30]"]:hover { background-color: #353535; }
+.workspace:not(.theme-dark) main [class~="bg-[#183c30]"] { background-color: #242424; }
+.workspace:not(.theme-dark) main [class~="text-[#bce6a8]"] { color: #d2d2d2; }
+.workspace:not(.theme-dark) main [class~="bg-[#c1e8ad]"] { background-color: #f4f4f4; color: #1d1d1d; }
+.workspace:not(.theme-dark) main [class~="bg-[#c1e8ad]"]:hover { background-color: #dedede; }
+.workspace:not(.theme-dark) main [class~="bg-[#eef6ec]"] { background-color: #f1f1f1; }
+.workspace:not(.theme-dark) main [class~="text-[#427454]"] { color: #555; }
+.workspace:not(.theme-dark) main :is(.text-emerald-600, .text-emerald-700, .text-emerald-800) { color: #4b4b4b; }
+.workspace:not(.theme-dark) main :is(.bg-emerald-600, .bg-emerald-700) { background-color: #242424; }
+.workspace:not(.theme-dark) main :is(.bg-emerald-600, .bg-emerald-700):hover { background-color: #404040; }
+@media (max-width: 640px) {
+  main h1.text-xl { font-size: 1.5rem; }
+}
+
+/* Workspace theme. Public QR passports keep their own standalone design. */
+.theme-dark { background: #121212; color: #ededed; color-scheme: dark; }
+.theme-dark .workspace-header { background: rgba(24, 24, 24, .96); border-color: #383838; }
+.theme-dark .workspace-header .text-slate-800,
+.theme-dark .workspace-header .text-slate-700 { color: #e4eee7; }
+.theme-dark .workspace-header .text-slate-500,
+.theme-dark .workspace-header .text-slate-400 { color: #afc1b5; }
+.theme-dark .workspace-header label,
+.theme-dark .theme-toggle { background: #292929; border-color: #494949; color: #ededed; }
+.theme-dark .theme-toggle:hover { background: #383838; }
+.theme-dark main .card { background: #222; border-color: #383838; box-shadow: none; }
+.theme-dark main .bg-white { background-color: #292929; }
+.theme-dark main [class~="bg-[#183c30]"] { background-color: #303030; }
+.theme-dark main [class~="bg-[#173e30]"] { background-color: #444; }
+.theme-dark main [class~="text-[#bce6a8]"] { color: #d2d2d2; }
+.theme-dark main [class~="bg-[#c1e8ad]"] { background-color: #eee; color: #1d1d1d; }
+.theme-dark main [class~="text-[#427454]"] { color: #ddd; }
+.theme-dark main .bg-slate-50,
+.theme-dark main [class~="bg-slate-50/70"],
+.theme-dark main .bg-slate-100 { background-color: #2d2d2d; }
+.theme-dark main [class~="bg-slate-200/80"] { background-color: #454545; }
+.theme-dark main [class~="bg-[#eef6ec]"] { background-color: #373737; }
+.theme-dark main .text-slate-900,
+.theme-dark main .text-slate-800,
+.theme-dark main .text-slate-700,
+.theme-dark main [class~="text-[#172d25]"],
+.theme-dark main h1.text-xl { color: #eef6ef; }
+.theme-dark main .text-slate-600,
+.theme-dark main .text-slate-500,
+.theme-dark main .text-slate-400 { color: #b6c8bb; }
+.theme-dark main .border-slate-200,
+.theme-dark main .border-slate-300 { border-color: #494949; }
+.theme-dark main input:not([type="checkbox"]):not([type="radio"]),
+.theme-dark main select,
+.theme-dark main textarea { background: #191919; border-color: #555; color: #f2f2f2; }
+.theme-dark main input::placeholder,
+.theme-dark main textarea::placeholder { color: #96ada0; }
+.theme-dark main :is(.bg-emerald-50, .bg-emerald-100, [class~="bg-emerald-50/60"], [class~="bg-emerald-50/70"]) { background-color: #214737; }
+.theme-dark main :is(.bg-amber-50, .bg-amber-100) { background-color: #4a3820; }
+.theme-dark main :is(.bg-red-50, .bg-red-100, [class~="bg-red-50/50"]) { background-color: #512e30; }
+.theme-dark main .bg-blue-50 { background-color: #243d4a; }
+.theme-dark main .bg-purple-100 { background-color: #3b324e; }
+.theme-dark main :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-emerald-950) { color: #a7dfb4; }
+.theme-dark main :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900) { color: #f3cc84; }
+.theme-dark main :is(.text-red-600, .text-red-700, .text-red-800, .text-red-900) { color: #ffb2ae; }
+.theme-dark main :is(.text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900, .text-indigo-700) { color: #a8d1f4; }
+.theme-dark main .text-purple-800 { color: #d2bdf4; }
+.theme-dark main :is(.border-emerald-200, .border-emerald-300, .border-amber-200, .border-red-200) { border-color: #526b5c; }
