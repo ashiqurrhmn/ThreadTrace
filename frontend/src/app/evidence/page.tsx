@@ -44,7 +44,8 @@ export default function EvidencePage() {
   });
 
   const load = useCallback(async () => {
-    if (!token) {
+    if (!token || !['AUDITOR', 'FACTORY_ADMIN'].includes(user.role)) {
+      setItems([]);
       setLoading(false);
       return;
     }
@@ -64,7 +65,7 @@ export default function EvidencePage() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, user.role]);
 
   useEffect(() => {
     load();
@@ -126,7 +127,7 @@ export default function EvidencePage() {
 
   const canManage = user.role === 'AUDITOR' || user.role === 'FACTORY_ADMIN';
 
-  if (!token) {
+  if (!token || !canManage) {
     return (
       <div className="card p-8 text-center text-sm text-slate-600">
         Switch to <strong>Auditor</strong> or <strong>Factory Admin</strong> in the top bar to manage certificates and test auto-expiry claim drops.

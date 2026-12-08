@@ -351,10 +351,10 @@ export class LotEventService {
           orderBy: { sequenceNum: 'asc' },
         },
         incomingEdges: {
-          include: { parentLot: { select: { id: true, lotCode: true, materialType: true } } },
+          include: { parentLot: { select: { id: true, lotCode: true, materialType: true, brandId: true } } },
         },
         outgoingEdges: {
-          include: { childLot: { select: { id: true, lotCode: true, materialType: true } } },
+          include: { childLot: { select: { id: true, lotCode: true, materialType: true, brandId: true } } },
         },
         evidences: { include: { certType: true } },
         passports: true,
@@ -375,6 +375,9 @@ export class LotEventService {
 
     return {
       ...lot,
+      incomingEdges: user.role === 'BRAND_USER' ? lot.incomingEdges.filter((edge) => !edge.parentLot.brandId || edge.parentLot.brandId === user.brandId) : lot.incomingEdges,
+      outgoingEdges: user.role === 'BRAND_USER' ? lot.outgoingEdges.filter((edge) => !edge.childLot.brandId || edge.childLot.brandId === user.brandId) : lot.outgoingEdges,
+      passports: user.role === 'BRAND_USER' ? lot.passports.filter((passport) => passport.brandId === user.brandId) : lot.passports,
       party: AudienceProxy.projectParty(lot.party, user.role),
       events: lot.events.map((ev) => ({
         ...ev,
@@ -451,13 +454,23 @@ export class LotEventService {
     const co2eKg =
       input.co2eKg ?? Math.round(input.inputWeightKg * mb.co2ePerKg * 100) / 100;
 
-    const nextStatus = LotStateMachine.resolveNextStatus(
-      lot.status as LotStatus,
-      eventType,
-      mb.status === 'FLAGGED'
-    );
-
     const event = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM lots WHERE id = ${lot.id} FOR UPDATE`;
+      const currentLot = await tx.lot.findUniqueOrThrow({ where: { id: lot.id } });
+      if (eventType === 'CORRECTION') {
+        const original = input.correctionOfEventId
+          ? await tx.lotEvent.findFirst({ where: { id: input.correctionOfEventId, lotId: lot.id } })
+          : null;
+        if (!original || original.eventType === 'CORRECTION') {
+          throw new ProblemError({ status: 422, title: 'Invalid Correction', detail: 'Choose an original event from the same lot to correct.' });
+        }
+      } else if (input.correctionOfEventId) {
+        throw new ProblemError({ status: 422, title: 'Invalid Correction Reference', detail: 'Only a CORRECTION event may reference an earlier event.' });
+      }
+      const nextStatus = LotStateMachine.resolveNextStatus(currentLot.status as LotStatus, eventType, mb.status === 'FLAGGED');
+      if (nextStatus !== currentLot.status && !LotStateMachine.canTransition(currentLot.status as LotStatus, nextStatus)) {
+        throw new ProblemError({ status: 422, title: 'Invalid Lot Transition', detail: `Cannot transition lot from ${currentLot.status} to ${nextStatus}.` });
+      }
       const createdEv = await this.appendHashedEventTx(tx, {
         lotId: lot.id,
         eventType,
@@ -484,9 +497,9 @@ export class LotEventService {
         data: {
           status: nextStatus,
           partyId: input.partyId,
-          quantity: eventType === 'CORRECTION' ? lot.quantity : input.outputQuantity,
-          unit: eventType === 'CORRECTION' ? lot.unit : input.unit,
-          weightKg: eventType === 'CORRECTION' ? lot.weightKg : input.outputWeightKg,
+          quantity: eventType === 'CORRECTION' ? currentLot.quantity : input.outputQuantity,
+          unit: eventType === 'CORRECTION' ? currentLot.unit : input.unit,
+          weightKg: eventType === 'CORRECTION' ? currentLot.weightKg : input.outputWeightKg,
         },
       });
 

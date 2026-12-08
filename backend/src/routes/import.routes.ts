@@ -11,7 +11,7 @@ import { ImportService } from '../services/import.service';
 export const importRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
-importRouter.get('/', requireAuth, async (req, res, next) => {
+importRouter.get('/', requireAuth, requireRoles('AUDITOR', 'FACTORY_ADMIN'), async (req, res, next) => {
   try {
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));

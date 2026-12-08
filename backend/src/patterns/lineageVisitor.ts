@@ -68,6 +68,7 @@ export class FootprintRollupVisitor implements LineageVisitor {
       });
       parentLink.node.accept(this, inheritedFraction * ratio, visited);
     }
+    visited.delete(visitKey);
   }
 
   getResult(targetPieceCount: number): FootprintRollupResult {
@@ -124,7 +125,7 @@ export class ClaimVerificationVisitor implements LineageVisitor {
 
   private isEvidenceCurrentlyValid(ev: LineageEvidenceSummary): boolean {
     if (ev.status === 'EXPIRED' || ev.status === 'REVOKED') return false;
-    return new Date(ev.validUntil).getTime() > this.now.getTime();
+    return new Date(ev.validFrom).getTime() <= this.now.getTime() && new Date(ev.validUntil).getTime() > this.now.getTime();
   }
 
   visit(node: LotLineageNode, inheritedFraction: number, visited: Set<string>): void {
@@ -151,13 +152,12 @@ export class ClaimVerificationVisitor implements LineageVisitor {
 
     if (node.parents.length === 0) {
       // Root lot (or orphan): only counts toward certified % if it is a real root source with valid cert
-      if (node.isRootSource) {
-        this.rootContributions.push({
-          weightShare: inheritedFraction,
-          organicPct: localOrganicCert,
-          recycledPct: localRecycledCert,
-        });
-      }
+      this.rootContributions.push({
+        weightShare: inheritedFraction,
+        organicPct: node.isRootSource ? localOrganicCert : 0,
+        recycledPct: node.isRootSource ? localRecycledCert : 0,
+      });
+      visited.delete(visitKey);
       return;
     }
 
@@ -171,6 +171,7 @@ export class ClaimVerificationVisitor implements LineageVisitor {
           : 1 / node.parents.length;
       parentLink.node.accept(this, inheritedFraction * shareWithinMerge, visited);
     }
+    visited.delete(visitKey);
   }
 
   getResult(claimedOrganicPct: number, claimedRecycledPct: number): ClaimRollupResult {

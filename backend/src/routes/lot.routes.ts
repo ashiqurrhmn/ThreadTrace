@@ -157,8 +157,9 @@ lotRouter.post('/merge', requireAuth, requireRoles('AUDITOR', 'FACTORY_ADMIN'), 
   }
 });
 
-lotRouter.get('/:id/footprint', requireAuth, async (req, res, next) => {
+lotRouter.get('/:id/footprint', requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    await LotEventService.getLotById(req.params.id, req.user!);
     const method =
       req.query.method === 'PIECE_COUNT' ? 'PIECE_COUNT' : req.query.method === 'MASS' ? 'MASS' : undefined;
     const footprint = await FootprintService.calculateForLot(req.params.id, method);
@@ -168,8 +169,9 @@ lotRouter.get('/:id/footprint', requireAuth, async (req, res, next) => {
   }
 });
 
-lotRouter.get('/:id/verify', requireAuth, async (req, res, next) => {
+lotRouter.get('/:id/verify', requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    await LotEventService.getLotById(req.params.id, req.user!);
     const verification = await IntegrityService.verifyLot(req.params.id);
     res.json(verification);
   } catch (err) {

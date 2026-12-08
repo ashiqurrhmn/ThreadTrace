@@ -32,6 +32,13 @@ export interface PartyRecord {
  * Proxy Pattern (FR8, QA3): Projects Party & Passport entities strictly according to audience role.
  */
 export class AudienceProxy {
+  private static stripConfidentialFields(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map((item) => this.stripConfidentialFields(item));
+    if (!value || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+      .filter(([key]) => !(CONFIDENTIAL_FIELD_NAMES as readonly string[]).includes(key))
+      .map(([key, nested]) => [key, this.stripConfidentialFields(nested)]));
+  }
   static projectParty(party: PartyRecord, role: UserRole): Record<string, unknown> {
     if (role === 'AUDITOR' || role === 'FACTORY_ADMIN') {
       return { ...party };
@@ -62,7 +69,7 @@ export class AudienceProxy {
   }
 
   static projectPassportForPublic(full: PassportPayload): Record<string, unknown> {
-    return {
+    return this.stripConfidentialFields({
       passportCode: full.passportCode,
       version: full.version,
       styleCode: full.styleCode,
@@ -88,7 +95,7 @@ export class AudienceProxy {
       customFields: full.customFields,
       integrity: full.integrity,
       publishedAt: full.publishedAt,
-    };
+    }) as Record<string, unknown>;
   }
 
   static projectPassportForBrand(full: PassportPayload): Record<string, unknown> {
@@ -123,7 +130,7 @@ export class AudienceProxy {
     entry: CachedPassportEntry,
     now: Date = new Date()
   ): Record<string, unknown> {
-    const payload = JSON.parse(JSON.stringify(entry.publicPayload)) as Record<string, unknown>;
+    const payload = this.stripConfidentialFields(entry.publicPayload) as Record<string, unknown>;
     const nowMs = now.getTime();
 
     const activeEvidenceIds = new Set<string>();
@@ -131,7 +138,7 @@ export class AudienceProxy {
     const expiredTags = new Set<string>();
 
     for (const ev of entry.evidenceSnapshot ?? []) {
-      const valid = ev.status !== 'EXPIRED' && ev.status !== 'REVOKED' && new Date(ev.validUntil).getTime() > nowMs;
+      const valid = ev.status !== 'EXPIRED' && ev.status !== 'REVOKED' && (!ev.validFrom || new Date(ev.validFrom).getTime() <= nowMs) && new Date(ev.validUntil).getTime() > nowMs;
       if (valid) {
         activeEvidenceIds.add(ev.id);
         if (ev.claimTag) activeTags.add(ev.claimTag);
@@ -151,14 +158,19 @@ export class AudienceProxy {
       | undefined;
 
     if (verifiedClaims) {
-      if (expiredTags.has('ORGANIC') && !activeTags.has('ORGANIC')) {
+      // A snapshot cannot determine which fraction was supported by an expired
+      // certificate. Withhold the whole claim until it can be recalculated.
+      if (expiredTags.has('ORGANIC')) {
         verifiedClaims.organicPct = 0;
         verifiedClaims.badges = (verifiedClaims.badges ?? []).filter((b) => !b.toUpperCase().includes('ORGANIC'));
       }
-      if (expiredTags.has('RECYCLED') && !activeTags.has('RECYCLED')) {
+      if (expiredTags.has('RECYCLED')) {
         verifiedClaims.recycledPct = 0;
         verifiedClaims.badges = (verifiedClaims.badges ?? []).filter((b) => !b.toUpperCase().includes('RECYCLED'));
       }
+      if (expiredTags.has('CHEMICAL_SAFE') && !activeTags.has('CHEMICAL_SAFE')) verifiedClaims.badges = (verifiedClaims.badges ?? []).filter((b) => !b.toUpperCase().includes('CHEMICAL SAFE'));
+      if (expiredTags.has('ENVIRONMENTAL_MGMT') && !activeTags.has('ENVIRONMENTAL_MGMT')) verifiedClaims.badges = (verifiedClaims.badges ?? []).filter((b) => !b.toUpperCase().includes('ISO 14001'));
+      if (expiredTags.has('LAB_VERIFIED') && !activeTags.has('LAB_VERIFIED')) verifiedClaims.badges = (verifiedClaims.badges ?? []).filter((b) => !b.toUpperCase().includes('LAB TESTED'));
     }
 
     return payload;

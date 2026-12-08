@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../db/prisma';
 import { isDatabaseReachable } from '../db/pool';
 import { AuthenticatedRequest, optionalAuth, requireAuth } from '../middleware/auth.middleware';
+import { requireRoles } from '../middleware/rbac.middleware';
 import { passportCache } from '../ports/cache.port';
 import { AuditService } from '../services/audit.service';
 
@@ -53,7 +54,7 @@ auditRouter.get('/overview', optionalAuth, async (req: AuthenticatedRequest, res
   }
 });
 
-auditRouter.get('/defects', requireAuth, async (_req, res, next) => {
+auditRouter.get('/defects', requireAuth, requireRoles('AUDITOR', 'FACTORY_ADMIN'), async (_req, res, next) => {
   try {
     const report = await AuditService.runClaimAndDefectAudit();
     res.json(report);
@@ -62,7 +63,7 @@ auditRouter.get('/defects', requireAuth, async (_req, res, next) => {
   }
 });
 
-auditRouter.get('/confidentiality', requireAuth, async (_req, res, next) => {
+auditRouter.get('/confidentiality', requireAuth, requireRoles('AUDITOR', 'FACTORY_ADMIN'), async (_req, res, next) => {
   try {
     const report = await AuditService.runConfidentialityScan();
     res.json(report);

@@ -41,7 +41,7 @@ interface CacheStatus {
 }
 
 export default function CompliancePage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [defects, setDefects] = useState<DefectReport | null>(null);
   const [conf, setConf] = useState<ConfidentialityReport | null>(null);
   const [cacheInfo, setCacheInfo] = useState<CacheStatus | null>(null);
@@ -53,20 +53,23 @@ export default function CompliancePage() {
     try {
       const cStatus = await apiFetch<CacheStatus>('/audit/cache-status');
       setCacheInfo(cStatus);
-      if (token) {
+      if (token && (user.role === 'AUDITOR' || user.role === 'FACTORY_ADMIN')) {
         const [d, c] = await Promise.all([
           apiFetch<DefectReport>('/audit/defects', { token }),
           apiFetch<ConfidentialityReport>('/audit/confidentiality', { token }),
         ]);
         setDefects(d);
         setConf(c);
+      } else {
+        setDefects(null);
+        setConf(null);
       }
     } catch {
       // ignore if offline
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, user.role]);
 
   useEffect(() => {
     runScans();
@@ -121,19 +124,27 @@ export default function CompliancePage() {
           <div>
             <h2 className="font-bold text-slate-900">Supply-Chain Claim &amp; Lineage Compliance Audit</h2>
             <p className="text-xs text-slate-500">
-              Detects over-claimed recycled/organic content, expired certificates, cutting loss &gt; 12%, and orphan lots.
+              Detects unsupported claims, expired certificates, process losses above configured limits, and orphan lots.
             </p>
           </div>
           {defects && (
-            <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold inline-flex items-center gap-1">
-              <CheckCircle2 className="w-4 h-4" />
-              {defects.qa2Passed ? '0 Unsupported Claims in Passports' : 'Violation Found'}
+            <span className={`px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1 ${defects.qa2Passed ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
+              {defects.qa2Passed ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+              {defects.qa2Passed ? 'No current public passport violations' : 'Public passport violation found'}
             </span>
           )}
         </div>
 
         {defects ? (
           <>
+            {defects.passportUnsupportedClaimViolations.length > 0 && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900 space-y-1">
+                <p className="font-bold">Public passport violations</p>
+                {defects.passportUnsupportedClaimViolations.map((violation, index) => (
+                  <p key={`${violation.passportCode}-${index}`}><strong>{violation.passportCode}:</strong> {violation.reason}</p>
+                ))}
+              </div>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
               {[
                 { label: 'Over-Claimed Content', count: defects.summaryByCategory.OVER_CLAIMED_CONTENT },

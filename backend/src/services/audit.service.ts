@@ -1,7 +1,7 @@
 import { prisma } from '../db/prisma';
 import { AudienceProxy } from '../patterns/audienceProxy';
 import { ClaimVerificationVisitor } from '../patterns/lineageVisitor';
-import { passportCache } from '../ports/cache.port';
+import { CachedPassportEntry, passportCache } from '../ports/cache.port';
 import { TraceService } from './trace.service';
 
 export interface DetectedDefect {
@@ -115,26 +115,50 @@ export class AuditService {
           entityType: 'EVIDENCE',
           entityId: ev.id,
           entityCode: ev.certificateNumber,
-          description: `Certificate ${ev.certificateNumber} (${ev.certTypeCode}) expired on ${ev.validUntil.toISOString().slice(0, 10)} (attached to ${ev.lot?.lotCode ?? ev.party?.name ?? 'unknown'}).`,
+          description: `Certificate ${ev.certificateNumber} (${ev.certTypeCode}) is ${ev.status === 'REVOKED' ? 'revoked' : 'expired'} (valid until ${ev.validUntil.toISOString().slice(0, 10)}; attached to ${ev.lot?.lotCode ?? ev.party?.name ?? 'unknown'}).`,
         });
       }
     }
 
-    // 4. Verify ZERO Published Public Passports contain an expired cert or unsupported claim
+    // 4. Audit the same expiry-filtered payload that the public endpoint serves.
     const passportViolations: Array<{ passportCode: string; reason: string }> = [];
+    const evidenceById = new Map(evidences.map((e) => [e.id, e]));
     for (const p of passports) {
       const latest = p.versions[0];
       if (!latest) continue;
-      const pub = latest.publicPayload as {
-        certifications?: Array<{ certificateNumber: string; validUntil: string }>;
+      const entry: CachedPassportEntry = {
+        passportCode: p.passportCode,
+        version: latest.version,
+        etag: latest.etag,
+        publicPayload: latest.publicPayload as Record<string, unknown>,
+        evidenceSnapshot: (latest.evidenceSnapshot as unknown as CachedPassportEntry['evidenceSnapshot']) ?? [],
+        availableVersions: [latest.version],
+        cachedAt: latest.publishedAt.toISOString(),
+      };
+      const pub = AudienceProxy.applyRealtimeExpiryFilter(entry, now) as {
+        certifications?: Array<{ id: string; certificateNumber: string; validUntil: string }>;
         verifiedClaims?: { organicPct: number; recycledPct: number };
       };
       for (const cert of pub.certifications ?? []) {
-        if (new Date(cert.validUntil).getTime() <= now.getTime()) {
+        const current = evidenceById.get(cert.id);
+        if (!current || current.status === 'EXPIRED' || current.status === 'REVOKED' || current.validUntil.getTime() <= now.getTime()) {
           passportViolations.push({
             passportCode: p.passportCode,
-            reason: `Public passport lists expired cert ${cert.certificateNumber}`,
+            reason: `Public passport lists invalid or unavailable certificate ${cert.certificateNumber}`,
           });
+        }
+      }
+      const claims = pub.verifiedClaims;
+      if (claims && (claims.organicPct > 0 || claims.recycledPct > 0)) {
+        const composite = await TraceService.buildBackwardComposite(p.lotId);
+        const visitor = new ClaimVerificationVisitor(now);
+        composite.accept(visitor, 1.0);
+        const supported = visitor.getResult(claims.organicPct, claims.recycledPct);
+        if (claims.organicPct > supported.certifiedOrganicPct + 0.01) {
+          passportViolations.push({ passportCode: p.passportCode, reason: `Public organic claim ${claims.organicPct}% exceeds current certified support ${supported.certifiedOrganicPct}%` });
+        }
+        if (claims.recycledPct > supported.certifiedRecycledPct + 0.01) {
+          passportViolations.push({ passportCode: p.passportCode, reason: `Public recycled claim ${claims.recycledPct}% exceeds current certified support ${supported.certifiedRecycledPct}%` });
         }
       }
     }

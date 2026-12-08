@@ -983,7 +983,15 @@ export default function LotsPage() {
                 </div>
               </div>
               {eventForm.eventType === 'CORRECTION' && (
-                <div>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Original event</label>
+                    <select required value={eventForm.correctionOfEventId} onChange={(e) => setEventForm({ ...eventForm, correctionOfEventId: e.target.value })} className="w-full px-3 py-2 border rounded-lg">
+                      <option value="">Select an event to correct</option>
+                      {selectedLot.events.filter((event) => event.eventType !== 'CORRECTION').map((event) => <option key={event.id} value={event.id}>#{event.sequenceNum} - {event.eventType}</option>)}
+                    </select>
+                  </div>
+                  <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Correction Reason</label>
                   <input
                     required
@@ -992,6 +1000,7 @@ export default function LotsPage() {
                     placeholder="Scale recalibration adjustment"
                     className="w-full px-3 py-2 border rounded-lg"
                   />
+                  </div>
                 </div>
               )}
               <div className="flex justify-end gap-2 pt-2">

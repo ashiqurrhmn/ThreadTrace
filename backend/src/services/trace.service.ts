@@ -130,7 +130,7 @@ export class TraceService {
       }
     }
 
-    const lots = await prisma.lot.findMany({
+    let lots = await prisma.lot.findMany({
       where: { id: { in: lotIds } },
       include: {
         party: true,
@@ -139,10 +139,17 @@ export class TraceService {
       },
     });
 
+    if (user.role === 'BRAND_USER') {
+      lots = lots.filter((l) => !l.brandId || l.brandId === user.brandId);
+    }
+    const allowedIds = new Set(lots.map((l) => l.id));
+    const visibleRows = rows.filter((r) => r.path.every((id) => allowedIds.has(id)));
+    const visibleIds = new Set(visibleRows.map((r) => r.lot_id));
+    lots = lots.filter((l) => visibleIds.has(l.id));
     const lotMap = new Map(lots.map((l) => [l.id, l]));
 
     const edgeSet = new Map<string, TraceResult['edges'][number]>();
-    for (const r of rows) {
+    for (const r of visibleRows) {
       if (r.parent_lot_id && r.child_lot_id) {
         const key = `${r.parent_lot_id}->${r.child_lot_id}:${r.process_step}`;
         if (!edgeSet.has(key)) {
@@ -162,8 +169,8 @@ export class TraceService {
 
     // Build leaf-to-root unique paths (reversed to read Source -> Target)
     const parentIds = new Set(Array.from(edgeSet.values()).map((e) => e.childLotId));
-    const leafRows = rows.filter((r) => !rows.some((other) => other.child_lot_id === r.lot_id));
-    const paths = (leafRows.length > 0 ? leafRows : rows.slice(0, 1)).map((r) =>
+    const leafRows = visibleRows.filter((r) => !visibleRows.some((other) => other.child_lot_id === r.lot_id));
+    const paths = (leafRows.length > 0 ? leafRows : visibleRows.slice(0, 1)).map((r) =>
       [...r.path].reverse().map((id) => ({
         lotId: id,
         lotCode: lotMap.get(id)?.lotCode ?? id,
@@ -193,7 +200,7 @@ export class TraceService {
         unit: target.unit,
         weightKg: target.weightKg,
       },
-      maxDepth: Math.max(0, ...rows.map((r) => r.depth)),
+      maxDepth: Math.max(0, ...visibleRows.map((r) => r.depth)),
       nodeCount: lots.length,
       edgeCount: edgeSet.size,
       nodes: lots
@@ -300,7 +307,11 @@ export class TraceService {
       lots = lots.filter((l) => !l.brandId || l.brandId === user.brandId);
     }
 
-    const allowedIds = new Set(lots.map((l) => l.id));
+    let allowedIds = new Set(lots.map((l) => l.id));
+    const filteredRows = rows.filter((r) => r.path.every((id) => allowedIds.has(id)));
+    const visibleIds = new Set(filteredRows.map((r) => r.lot_id));
+    lots = lots.filter((l) => visibleIds.has(l.id));
+    allowedIds = visibleIds;
     const lotMap = new Map(lots.map((l) => [l.id, l]));
 
     const edgeSet = new Map<string, TraceResult['edges'][number]>();
@@ -322,7 +333,6 @@ export class TraceService {
       }
     }
 
-    const filteredRows = rows.filter((r) => r.path.every((id) => allowedIds.has(id)));
     const terminalRows = filteredRows.filter((r) => !filteredRows.some((o) => o.parent_lot_id === r.lot_id));
     const paths = (terminalRows.length > 0 ? terminalRows : filteredRows.slice(0, 1)).map((r) =>
       r.path.map((id) => ({

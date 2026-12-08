@@ -64,7 +64,18 @@ export class EvidenceService {
 
   static async listEvidences(options: { page: number; limit: number; status?: string; partyId?: string; lotId?: string }) {
     const where: Record<string, unknown> = {};
-    if (options.status) where.status = options.status;
+    const now = new Date();
+    const windowDays = await ConfigService.getExpiryAlertWindowDays();
+    const windowEnd = new Date(now.getTime() + windowDays * 86400000);
+    if (options.status === 'EXPIRED') {
+      where.AND = [{ status: { not: 'REVOKED' } }, { OR: [{ status: 'EXPIRED' }, { validUntil: { lte: now } }] }];
+    } else if (options.status === 'EXPIRING_SOON') {
+      where.status = { notIn: ['EXPIRED', 'REVOKED'] };
+      where.validUntil = { gt: now, lte: windowEnd };
+    } else if (options.status === 'VALID') {
+      where.status = { notIn: ['EXPIRED', 'REVOKED'] };
+      where.validUntil = { gt: windowEnd };
+    } else if (options.status) where.status = options.status;
     if (options.partyId) where.partyId = options.partyId;
     if (options.lotId) where.lotId = options.lotId;
 
@@ -84,7 +95,10 @@ export class EvidenceService {
     ]);
 
     return {
-      items,
+      items: items.map((item) => ({
+        ...item,
+        status: item.status === 'REVOKED' || item.status === 'EXPIRED' ? item.status : this.computeStatus(item.validUntil, windowDays).status,
+      })),
       page: options.page,
       limit: options.limit,
       total,
@@ -196,7 +210,8 @@ export class EvidenceService {
           kind: 'EXPIRING_SOON',
         });
       } else if (status === 'EXPIRED') {
-        if (changed) newlyExpiredCount++;
+        if (!changed) continue;
+        newlyExpiredCount++;
         await expirySubject.notify({
           evidenceId: ev.id,
           certificateNumber: ev.certificateNumber,

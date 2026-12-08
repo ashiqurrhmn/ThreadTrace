@@ -100,7 +100,7 @@ export class PassportService {
       TraceService.buildBackwardComposite(lot.id),
       ConfigService.getCustomPassportFields(),
       IntegrityService.verifyPassport(passport.passportCode).catch(() => ({
-        verified: true,
+        verified: false,
         eventsChecked: 0,
         integrityHash: 'PENDING',
       })),
@@ -201,6 +201,7 @@ export class PassportService {
       certTypeCode: e.certTypeCode,
       claimTag: e.claimTag,
       issuer: e.issuer,
+      validFrom: e.validFrom,
       validUntil: e.validUntil,
       status: e.status,
     }));
@@ -576,7 +577,7 @@ export class PassportService {
 
       return {
         cacheStatus: 'HIT-DB',
-        etag: entry.etag,
+        etag: `"${crypto.createHash('sha256').update(JSON.stringify(filteredPayload)).digest('hex').slice(0, 20)}"`,
         availableVersions,
         qrDataUrl,
         publicUrl,
@@ -594,7 +595,7 @@ export class PassportService {
           const qrDataUrl = await QRCode.toDataURL(publicUrl, { width: 240, margin: 1 });
           return {
             cacheStatus: 'HIT-CACHE-DB-DOWN',
-            etag: cached.etag,
+            etag: `"${crypto.createHash('sha256').update(JSON.stringify(filteredPayload)).digest('hex').slice(0, 20)}"`,
             availableVersions: cached.availableVersions,
             qrDataUrl,
             publicUrl,

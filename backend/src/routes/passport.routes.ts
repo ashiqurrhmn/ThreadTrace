@@ -34,7 +34,7 @@ publicPassportRouter.get('/:code', async (req, res, next) => {
   try {
     const result = await PassportService.getPublicPassportWithFallback(req.params.code);
     res.setHeader('ETag', result.etag);
-    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=86400');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     res.setHeader('X-Cache-Status', result.cacheStatus);
 
     if (req.header('if-none-match') === result.etag) {
@@ -53,7 +53,7 @@ publicPassportRouter.get('/:code/versions/:version', async (req, res, next) => {
     const version = Number(req.params.version);
     const result = await PassportService.getPublicPassportWithFallback(req.params.code, version);
     res.setHeader('ETag', result.etag);
-    res.setHeader('Cache-Control', 'public, max-age=300, immutable');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     res.setHeader('X-Cache-Status', result.cacheStatus);
 
     if (req.header('if-none-match') === result.etag) {
@@ -92,8 +92,9 @@ passportRouter.get('/:code', requireAuth, async (req: AuthenticatedRequest, res,
   }
 });
 
-passportRouter.get('/:code/verify', async (req, res, next) => {
+passportRouter.get('/:code/verify', requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
+    await PassportService.getAudiencePassport(req.params.code, req.user!);
     const verification = await IntegrityService.verifyPassport(req.params.code);
     res.json(verification);
   } catch (err) {

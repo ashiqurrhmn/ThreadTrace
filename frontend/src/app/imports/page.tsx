@@ -31,7 +31,9 @@ export default function ImportsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const loadJobs = useCallback(async () => {
-    if (!token) {
+    if (!token || !['AUDITOR', 'FACTORY_ADMIN'].includes(user.role)) {
+      setJobs([]);
+      setLatestJob(null);
       setLoading(false);
       return;
     }
@@ -44,7 +46,7 @@ export default function ImportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, user.role]);
 
   useEffect(() => {
     loadJobs();
@@ -76,7 +78,7 @@ export default function ImportsPage() {
 
   const canUpload = user.role === 'AUDITOR' || user.role === 'FACTORY_ADMIN';
 
-  if (!token) {
+  if (!token || !canUpload) {
     return (
       <div className="card p-8 text-center text-sm text-slate-600">
         Switch to <strong>Auditor</strong> or <strong>Factory Admin</strong> to test CSV / Excel bulk imports.

@@ -20,7 +20,7 @@ const createEvidenceSchema = z.object({
   certifiedPercent: z.coerce.number().min(0).max(100).optional(),
 });
 
-evidenceRouter.get('/', requireAuth, async (req, res, next) => {
+evidenceRouter.get('/', requireAuth, requireRoles('AUDITOR', 'FACTORY_ADMIN'), async (req, res, next) => {
   try {
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 30)));
@@ -34,7 +34,7 @@ evidenceRouter.get('/', requireAuth, async (req, res, next) => {
   }
 });
 
-evidenceRouter.get('/alerts', requireAuth, async (req, res, next) => {
+evidenceRouter.get('/alerts', requireAuth, requireRoles('AUDITOR', 'FACTORY_ADMIN'), async (req, res, next) => {
   try {
     const onlyUnack = req.query.unacknowledged === 'true';
     const alerts = await EvidenceService.listAlerts(onlyUnack);
@@ -105,7 +105,7 @@ evidenceRouter.post('/:id/renew', requireAuth, requireRoles('AUDITOR', 'FACTORY_
   }
 });
 
-evidenceRouter.get('/:id/file', requireAuth, async (req, res, next) => {
+evidenceRouter.get('/:id/file', requireAuth, requireRoles('AUDITOR', 'FACTORY_ADMIN'), async (req, res, next) => {
   try {
     const file = await EvidenceService.downloadFile(req.params.id);
     res.setHeader('Content-Type', file.mimeType);

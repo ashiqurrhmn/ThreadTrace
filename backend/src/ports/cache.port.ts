@@ -14,6 +14,7 @@ export interface CachedPassportEntry {
     certTypeCode: string;
     claimTag: string | null;
     issuer: string;
+    validFrom?: string;
     validUntil: string;
     status: string;
   }>;
